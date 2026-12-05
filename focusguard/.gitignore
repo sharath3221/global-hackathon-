@@ -1,0 +1,12 @@
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Node dependencies
+node_modules/
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>FocusGuard — Study Mode</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="popup-shell" class="popup-shell" data-hydrated="false">
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+            <rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#181B26" stroke="url(#fg-grad)" stroke-width="1.5" />
+            <path d="M17.2 8.2A6.5 6.5 0 1 0 18.5 12" stroke="url(#fg-grad)" stroke-width="2.1" stroke-linecap="round" />
+            <circle cx="12" cy="12" r="2.3" fill="url(#fg-grad)" />
+            <defs>
+              <linearGradient id="fg-grad" x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#A78BFA" />
+                <stop offset="1" stop-color="#60A5FA" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>FocusGuard</h1>
+          <p class="brand-subtitle">YouTube Study Guardrail</p>
+        </div>
+      </div>
+
+      <div class="switch-control">
+        <span id="study-mode-label" class="visually-hidden">Study Mode</span>
+        <input
+          id="study-mode-toggle"
+          type="checkbox"
+          role="switch"
+          class="switch-input visually-hidden"
+          aria-labelledby="study-mode-label"
+          aria-describedby="study-mode-state"
+          disabled
+        >
+        <label for="study-mode-toggle" class="switch-pill">
+          <span class="switch-track" aria-hidden="true">
+            <span class="switch-thumb"></span>
+          </span>
+          <span id="study-mode-state" class="switch-state">OFF</span>
+        </label>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section class="card status-card" aria-labelledby="session-status-heading">
+        <div class="status-header">
+          <h2 id="session-status-heading" class="visually-hidden">Session Status</h2>
+          <div id="status-pill" class="status-pill" data-state="loading">
+            <span class="status-indicator" aria-hidden="true"></span>
+            <span id="status-badge-text">Syncing…</span>
+          </div>
+          <span id="session-meta" class="session-meta">Loading preset</span>
+        </div>
+
+        <div class="timer-row">
+          <div class="timer-block">
+            <span class="timer-label">Remaining Time</span>
+            <output id="timer-display" class="timer-value" for="duration-25 duration-45 duration-60">--:--</output>
+          </div>
+        </div>
+
+        <div
+          id="session-progress"
+          class="progress-track"
+          role="progressbar"
+          aria-label="Focus session progress"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div id="session-progress-fill" class="progress-fill"></div>
+        </div>
+
+        <p id="status-message" class="status-message" aria-live="polite">
+          Loading your FocusGuard session…
+        </p>
+      </section>
+
+      <form id="session-form" class="card config-card" aria-labelledby="session-config-heading" novalidate>
+        <h2 id="session-config-heading" class="visually-hidden">Study Session Configuration</h2>
+
+        <div class="field-group">
+          <label for="study-topic" class="field-label">Study topic</label>
+          <input
+            id="study-topic"
+            name="studyTopic"
+            type="text"
+            class="text-input"
+            maxlength="120"
+            required
+            autocomplete="off"
+            spellcheck="true"
+            enterkeyhint="done"
+            placeholder="e.g. Data Structures, Python, Linear Algebra"
+            aria-describedby="topic-error"
+          >
+          <p id="topic-error" class="field-error" role="alert" hidden></p>
+        </div>
+
+        <fieldset id="duration-fieldset" class="duration-fieldset">
+          <legend class="field-label">Focus timer</legend>
+          <div class="duration-grid">
+            <div class="duration-item">
+              <input
+                id="duration-25"
+                type="radio"
+                name="duration"
+                value="25"
+                class="duration-radio visually-hidden"
+                checked
+              >
+              <label for="duration-25" class="duration-option">
+                <span class="duration-mins">25m</span>
+                <span class="duration-caption">Sprint</span>
+              </label>
+            </div>
+
+            <div class="duration-item">
+              <input
+                id="duration-45"
+                type="radio"
+                name="duration"
+                value="45"
+                class="duration-radio visually-hidden"
+              >
+              <label for="duration-45" class="duration-option">
+                <span class="duration-mins">45m</span>
+                <span class="duration-caption">Deep Work</span>
+              </label>
+            </div>
+
+            <div class="duration-item">
+              <input
+                id="duration-60"
+                type="radio"
+                name="duration"
+                value="60"
+                class="duration-radio visually-hidden"
+              >
+              <label for="duration-60" class="duration-option">
+                <span class="duration-mins">60m</span>
+                <span class="duration-caption">Lecture</span>
+              </label>
+            </div>
+          </div>
+        </fieldset>
+
+        <details id="trusted-channels-panel" class="trusted-panel">
+          <summary class="trusted-summary">
+            <span>Trusted educational channels</span>
+            <span id="trusted-count-badge" class="trusted-count">Defaults + 0</span>
+          </summary>
+          <div class="trusted-body">
+            <p class="field-hint">
+              Built-in: Khan Academy, NPTEL, freeCodeCamp, MIT OCW, 3Blue1Brown.
+            </p>
+            <div class="trusted-input-row">
+              <label for="custom-channel-input" class="visually-hidden">Add trusted educational channel</label>
+              <input
+                id="custom-channel-input"
+                type="text"
+                class="text-input text-input-compact"
+                maxlength="80"
+                autocomplete="off"
+                placeholder="Add channel (e.g. Fireship)"
+                aria-describedby="channel-feedback"
+              >
+              <button id="add-channel-btn" type="button" class="btn-secondary btn-compact">Add</button>
+            </div>
+            <p id="channel-feedback" class="field-error" role="status" hidden></p>
+            <p id="trusted-empty" class="trusted-empty">
+              No custom channels added yet. Built-in channels above are active.
+            </p>
+            <ul id="custom-channels-list" class="channel-chip-list" aria-label="User-configured trusted channels"></ul>
+          </div>
+        </details>
+
+        <details id="thresholds-panel" class="trusted-panel">
+          <summary class="trusted-summary">
+            <span>Relevance thresholds</span>
+            <span id="threshold-summary-badge" class="trusted-count">Allow ≥70% · Block ≤25%</span>
+          </summary>
+          <div class="trusted-body">
+            <p class="field-hint">
+              Scores between Block and Allow enter Amber Review for partial matches.
+            </p>
+            <div class="threshold-grid">
+              <div class="threshold-field">
+                <label for="allow-threshold-input" class="threshold-label">Allow min (%)</label>
+                <input
+                  id="allow-threshold-input"
+                  type="number"
+                  min="40"
+                  max="95"
+                  step="5"
+                  value="70"
+                  class="text-input text-input-compact"
+                >
+              </div>
+              <div class="threshold-field">
+                <label for="block-threshold-input" class="threshold-label">Block max (%)</label>
+                <input
+                  id="block-threshold-input"
+                  type="number"
+                  min="0"
+                  max="70"
+                  step="5"
+                  value="25"
+                  class="text-input text-input-compact"
+                >
+              </div>
+            </div>
+            <button id="save-thresholds-btn" type="button" class="btn-secondary btn-compact">
+              Save Thresholds
+            </button>
+          </div>
+        </details>
+
+        <p id="lock-hint" class="lock-hint" hidden>
+          End the current session to change your topic or timer preset.
+        </p>
+
+        <div class="action-row">
+          <button id="pause-resume-btn" type="button" class="btn-secondary" hidden>
+            Pause
+          </button>
+          <button id="session-action-btn" type="submit" class="btn-primary" disabled>
+            Start Focus Session
+          </button>
+        </div>
+
+        <div id="runtime-error" class="error-banner" role="alert" hidden>
+          <span id="runtime-error-text" class="error-banner-text"></span>
+          <button id="retry-sync-btn" type="button" class="error-retry-btn">Retry</button>
+        </div>
+      </form>
+
+      <section id="provider-card" class="card provider-card" aria-labelledby="provider-heading">
+        <div class="stats-header">
+          <h2 id="provider-heading" class="stats-title">AI Provider</h2>
+          <span id="active-provider-badge" class="provider-badge" data-provider="gemini">
+            GEMINI CLOUD
+          </span>
+        </div>
+
+        <details id="provider-details-panel" class="trusted-panel">
+          <summary class="trusted-summary">
+            <span id="provider-summary-label">Gemini Cloud · Configure local Ollama</span>
+            <span id="provider-conn-pill" class="trusted-count">Check status</span>
+          </summary>
+          <div class="trusted-body">
+            <fieldset class="provider-fieldset">
+              <legend class="threshold-label">Select AI engine</legend>
+              <div class="provider-radio-grid">
+                <div class="provider-option-item">
+                  <input
+                    id="provider-gemini"
+                    type="radio"
+                    name="aiProvider"
+                    value="gemini"
+                    class="provider-radio visually-hidden"
+                    checked
+                  >
+                  <label for="provider-gemini" class="provider-option-card">
+                    <span class="provider-option-title">Gemini Cloud AI</span>
+                    <span class="provider-option-sub">Requires backend .env key</span>
+                  </label>
+                </div>
+                <div class="provider-option-item">
+                  <input
+                    id="provider-ollama"
+                    type="radio"
+                    name="aiProvider"
+                    value="ollama"
+                    class="provider-radio visually-hidden"
+                  >
+                  <label for="provider-ollama" class="provider-option-card">
+                    <span class="provider-option-title">Local AI — Ollama</span>
+                    <span class="provider-option-sub">qwen3.5:4b · localhost:11434</span>
+                  </label>
+                </div>
+              </div>
+            </fieldset>
+
+            <div class="provider-status-grid" aria-live="polite">
+              <div class="provider-kv">
+                <span class="stat-label">Provider</span>
+                <span id="provider-readout-name" class="provider-kv-val">Gemini Cloud AI</span>
+              </div>
+              <div class="provider-kv">
+                <span class="stat-label">Runtime</span>
+                <span id="provider-readout-runtime" class="provider-kv-val">Gemini API</span>
+              </div>
+              <div class="provider-kv">
+                <span class="stat-label">Model</span>
+                <span id="provider-readout-model" class="provider-kv-val">gemini-2.5-flash</span>
+              </div>
+              <div class="provider-kv">
+                <span class="stat-label">Connection</span>
+                <span id="provider-readout-connection" class="provider-kv-val">Not tested</span>
+              </div>
+              <div class="provider-kv provider-kv-wide">
+                <span class="stat-label">Model availability</span>
+                <span id="provider-readout-availability" class="provider-kv-val">Click Test Connection</span>
+              </div>
+            </div>
+
+            <div id="ollama-settings-fields" class="ollama-fields" hidden>
+              <div class="field-group">
+                <label for="ollama-model-input" class="threshold-label">Ollama model</label>
+                <input
+                  id="ollama-model-input"
+                  type="text"
+                  value="qwen3.5:4b"
+                  maxlength="80"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  class="text-input text-input-compact"
+                >
+              </div>
+              <div class="threshold-grid">
+                <div class="threshold-field">
+                  <label for="ollama-endpoint-input" class="threshold-label">Ollama URL</label>
+                  <input
+                    id="ollama-endpoint-input"
+                    type="url"
+                    value="http://localhost:11434"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    class="text-input text-input-compact"
+                  >
+                </div>
+                <div class="threshold-field">
+                  <label for="ollama-ctx-input" class="threshold-label">Context (num_ctx)</label>
+                  <input
+                    id="ollama-ctx-input"
+                    type="number"
+                    min="2048"
+                    max="32768"
+                    step="1024"
+                    value="4096"
+                    class="text-input text-input-compact"
+                  >
+                </div>
+              </div>
+              <p id="local-privacy-note" class="provider-privacy-note">
+                LOCAL AI active: video metadata &amp; transcripts stay on this device and are never sent to Gemini.
+              </p>
+            </div>
+
+            <div id="provider-error-box" class="error-banner" role="alert" hidden>
+              <span id="provider-error-text" class="error-banner-text"></span>
+              <div class="provider-error-actions">
+                <button id="provider-retry-btn" type="button" class="error-retry-btn">Retry</button>
+                <button id="provider-switch-gemini-btn" type="button" class="error-retry-btn" hidden>
+                  Switch to Gemini
+                </button>
+              </div>
+            </div>
+
+            <div class="provider-btn-row">
+              <button id="save-provider-btn" type="button" class="btn-secondary btn-compact">
+                Save Provider
+              </button>
+              <button id="test-provider-btn" type="button" class="btn-secondary btn-compact">
+                Test Connection
+              </button>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section id="topic-finder-card" class="card topic-finder-card" aria-labelledby="topic-finder-heading">
+        <div class="stats-header">
+          <h2 id="topic-finder-heading" class="stats-title">AI Topic Finder</h2>
+          <span id="tf-duration-pill" class="analysis-badge" data-tone="neutral">No video</span>
+        </div>
+
+        <div id="tf-video-banner" class="tf-video-banner">
+          <p id="tf-video-title" class="tf-video-title">Open a YouTube video to analyze its topics.</p>
+          <p id="tf-video-channel" class="tf-video-channel"></p>
+        </div>
+
+        <div class="tf-form-block">
+          <div class="threshold-field">
+            <label for="tf-primary-topic-input" class="threshold-label">Primary study topic</label>
+            <input
+              id="tf-primary-topic-input"
+              type="text"
+              class="text-input text-input-compact"
+              maxlength="160"
+              placeholder="e.g. Data Structures"
+              autocomplete="off"
+            >
+          </div>
+
+          <div class="threshold-field">
+            <label for="tf-subtopic-input" class="threshold-label">
+              Requested subtopics (comma-separated or click Add)
+            </label>
+            <div class="channel-input-row">
+              <input
+                id="tf-subtopic-input"
+                type="text"
+                class="text-input text-input-compact"
+                maxlength="240"
+                placeholder="Binary Trees, BST, AVL Trees"
+                autocomplete="off"
+              >
+              <button id="tf-add-subtopic-btn" type="button" class="btn-secondary btn-compact">
+                Add
+              </button>
+            </div>
+          </div>
+
+          <ul id="tf-subtopics-chips" class="tf-chip-list" aria-label="Requested subtopics" hidden></ul>
+
+          <details id="tf-thresholds-details" class="trusted-details">
+            <summary class="trusted-summary">
+              <span class="trusted-summary-title">Worth-Watching Thresholds</span>
+              <span id="tf-threshold-summary" class="trusted-count-badge">80 / 50</span>
+            </summary>
+            <div class="trusted-body">
+              <div class="threshold-grid">
+                <div class="threshold-field">
+                  <label for="tf-high-threshold-input" class="threshold-label">Highly Rec &ge;</label>
+                  <input
+                    id="tf-high-threshold-input"
+                    type="number"
+                    min="60"
+                    max="95"
+                    value="80"
+                    class="text-input text-input-compact"
+                  >
+                </div>
+                <div class="threshold-field">
+                  <label for="tf-mid-threshold-input" class="threshold-label">Partially Useful &ge;</label>
+                  <input
+                    id="tf-mid-threshold-input"
+                    type="number"
+                    min="25"
+                    max="85"
+                    value="50"
+                    class="text-input text-input-compact"
+                  >
+                </div>
+              </div>
+              <button id="tf-save-thresholds-btn" type="button" class="btn-secondary btn-compact">
+                Save Score Thresholds
+              </button>
+            </div>
+          </details>
+
+          <button id="tf-analyze-btn" type="button" class="btn-primary tf-analyze-btn">
+            Analyze Video
+          </button>
+        </div>
+
+        <div id="tf-loading-box" class="tf-loading-box" role="status" aria-live="polite" hidden>
+          <div class="tf-loading-head">
+            <progress aria-label="Analyzing video transcript" class="loading-spinner"></progress>
+            <span id="tf-loading-text" class="tf-loading-text">Extracting transcript and checking topics...</span>
+          </div>
+          <div class="tf-skeleton-row"></div>
+          <div class="tf-skeleton-row tf-skeleton-row-short"></div>
+        </div>
+
+        <div id="tf-error-box" class="error-banner" role="alert" hidden>
+          <span id="tf-error-text" class="error-banner-text"></span>
+          <button id="tf-retry-btn" type="button" class="error-retry-btn">Retry</button>
+        </div>
+
+        <div id="tf-report-box" class="tf-report-box" hidden>
+          <div class="tf-score-bar">
+            <span id="tf-rec-badge" class="analysis-badge" data-tone="neutral">—</span>
+            <span id="tf-score-text" class="tf-score-value">Relevance Score: 0/100</span>
+          </div>
+          <p id="tf-reason-text" class="analysis-summary-text"></p>
+          <p id="tf-approx-notice" class="tf-approx-notice" hidden>
+            Timestamps are approximate based on coarse caption boundaries.
+          </p>
+
+          <div id="tf-unavailable-box" class="manual-fallback-box" hidden>
+            <p class="tf-unavailable-msg">
+              Transcript unavailable. We couldn't accurately analyze this video's spoken content.
+            </p>
+            <label for="tf-manual-transcript" class="threshold-label">
+              Paste manual transcript (optional MM:SS lines)
+            </label>
+            <textarea
+              id="tf-manual-transcript"
+              class="text-input manual-textarea"
+              rows="3"
+              placeholder="00:00 Intro&#10;08:32 Binary Tree structure&#10;19:10 Tree Traversal"
+            ></textarea>
+            <p id="tf-manual-error" class="field-error" role="alert" hidden></p>
+            <button id="tf-manual-submit-btn" type="button" class="btn-secondary btn-compact">
+              Analyze Pasted Transcript
+            </button>
+          </div>
+
+          <div id="tf-coverage-wrap" class="tf-coverage-wrap" hidden>
+            <p id="tf-coverage-heading" class="analysis-group-title">Topic Coverage Report</p>
+            <div tabindex="0" role="region" aria-labelledby="tf-coverage-heading" class="tf-table-wrap">
+              <table class="tf-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Topic</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Depth</th>
+                    <th scope="col">Evidence</th>
+                  </tr>
+                </thead>
+                <tbody id="tf-coverage-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="tf-sections-wrap" class="analysis-section-group" hidden>
+            <p class="analysis-group-title">Relevant Timestamps (Click to Jump)</p>
+            <p id="tf-seek-feedback" class="tf-seek-feedback" role="status" aria-live="polite" hidden></p>
+            <ul id="tf-sections-list" class="analysis-section-list"></ul>
+          </div>
+
+          <div class="tf-summary-actions">
+            <button
+              id="tf-summary-toggle"
+              type="button"
+              class="btn-secondary btn-compact"
+              aria-expanded="false"
+              aria-controls="tf-summary-panel"
+            >
+              View Study Summary
+            </button>
+          </div>
+
+          <div id="tf-summary-panel" class="tf-summary-panel" hidden>
+            <p id="tf-summary-overview" class="analysis-summary-text"></p>
+            <p id="tf-summary-main" class="tf-summary-detail"></p>
+            <p id="tf-summary-missing" class="tf-summary-detail"></p>
+            <p id="tf-summary-recommended" class="tf-summary-detail"></p>
+            <p id="tf-summary-verdict" class="tf-summary-verdict"></p>
+            <p id="tf-summary-note" class="tf-summary-note"></p>
+          </div>
+        </div>
+      </section>
+
+      <section id="analysis-card" class="card analysis-card" aria-labelledby="analysis-heading">
+        <div class="stats-header">
+          <h2 id="analysis-heading" class="stats-title">Transcript Intelligence</h2>
+          <button
+            id="toggle-analysis-btn"
+            type="button"
+            class="stats-reset-btn"
+            aria-expanded="false"
+            aria-controls="analysis-details-panel"
+          >
+            View Transcript Analysis
+          </button>
+        </div>
+        <div id="analysis-overview" class="analysis-overview">
+          <span id="analysis-decision-badge" class="analysis-badge" data-tone="neutral">Idle</span>
+          <span id="analysis-score-text" class="analysis-meta-text">Open a YouTube video during Study Mode to inspect transcript relevance.</span>
+        </div>
+        <div id="analysis-details-panel" class="analysis-panel" hidden>
+          <p id="analysis-video-title" class="analysis-video-title"></p>
+          <p id="analysis-status-line" class="analysis-status-line"></p>
+          <p id="analysis-summary-text" class="analysis-summary-text"></p>
+          <div id="analysis-relevant-wrap" class="analysis-section-group" hidden>
+            <p class="analysis-group-title">Relevant Timestamps (Click to Jump)</p>
+            <ul id="analysis-relevant-list" class="analysis-section-list"></ul>
+          </div>
+          <div id="analysis-irrelevant-wrap" class="analysis-section-group" hidden>
+            <p class="analysis-group-title">Unrelated Sections</p>
+            <ul id="analysis-irrelevant-list" class="analysis-section-list"></ul>
+          </div>
+          <div class="manual-fallback-box">
+            <label for="popup-manual-transcript" class="threshold-label">
+              Manual transcript fallback (optional MM:SS lines)
+            </label>
+            <textarea
+              id="popup-manual-transcript"
+              class="text-input manual-textarea"
+              rows="3"
+              placeholder="00:00 Intro&#10;12:00 Binary Search Trees insertion"
+            ></textarea>
+            <p id="popup-manual-error" class="field-error" role="alert" hidden></p>
+            <button id="popup-manual-submit-btn" type="button" class="btn-secondary btn-compact">
+              Analyze Pasted Transcript
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card stats-card" aria-labelledby="stats-heading">
+        <div class="stats-header">
+          <h2 id="stats-heading" class="stats-title">Session Statistics</h2>
+          <button id="reset-stats-btn" type="button" class="stats-reset-btn">Reset</button>
+        </div>
+        <dl class="stats-grid">
+          <div class="stat-item">
+            <dt class="stat-label">Videos Checked</dt>
+            <dd id="stat-checked" class="stat-value">0</dd>
+          </div>
+          <div class="stat-item stat-item-allowed">
+            <dt class="stat-label">Relevant Allowed</dt>
+            <dd id="stat-allowed" class="stat-value">0</dd>
+          </div>
+          <div class="stat-item stat-item-blocked">
+            <dt class="stat-label">Blocked</dt>
+            <dd id="stat-blocked" class="stat-value">0</dd>
+          </div>
+          <div class="stat-item">
+            <dt class="stat-label">Manual Allow</dt>
+            <dd id="stat-manual" class="stat-value">0</dd>
+          </div>
+          <div class="stat-item stat-item-wide">
+            <dt class="stat-label">Focus Duration</dt>
+            <dd id="stat-duration" class="stat-value">0m</dd>
+          </div>
+        </dl>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p id="footer-note" class="footer-note">
+        Local rules + Gemini backend · Stats saved locally
+      </p>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
