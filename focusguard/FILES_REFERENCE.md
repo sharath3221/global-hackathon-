@@ -1,6 +1,6 @@
-# FocusGuard — Complete Project File Reference
+# FocusFlow — Complete Project File Reference
 
-This document is the single source of truth describing **every file** in the FocusGuard repository: its purpose, runtime environment, internal structure, constants, functions, storage/message contracts, and exact relationships to other files.
+This document is the single source of truth describing **every file** in the FocusFlow repository (`focusguard/`): its purpose, runtime environment, internal structure, constants, functions, storage/message contracts, and exact relationships to other files.
 
 ---
 

@@ -1,7 +1,7 @@
-# AI Handover — FocusGuard
+# AI Handover — FocusFlow
 
 ## 1. Current Project Status
-FocusGuard now includes **AI Topic Finder & Smart Video Navigation** (`focusguard/server/topicFinder.js` + `POST /api/topic-finder` + multi-subtopic popup UI + verified YouTube timestamp jumps), **`yt-dlp` Server-Side Transcript Extraction (`yt-dlp 2026.11.23`)**, **Dual Independent AI Providers (Gemini Cloud AI + Local Ollama `qwen3.5:4b`)**, and **Transcript Intelligence**, while preserving all Cognitive Protection features. Syntax checks, static security audits, the 12-scenario AI Topic Finder suite (including live Qwen 3.5:4B and live `yt-dlp` + Gemini analysis of a `15,340s` lecture), the 10-scenario Transcript Intelligence suite, live `yt-dlp`, and the Ollama Dual-Provider suite all pass.
+FocusFlow now includes **AI Topic Finder & Smart Video Navigation** (`focusguard/server/topicFinder.js` + `POST /api/topic-finder` + multi-subtopic popup UI + verified YouTube timestamp jumps), **`yt-dlp` Server-Side Transcript Extraction (`yt-dlp 2026.11.23`)**, **Dual Independent AI Providers (Gemini Cloud AI + Local Ollama `qwen3.5:4b`)**, and **Transcript Intelligence**, while preserving all Cognitive Protection features. Syntax checks, static security audits, the 12-scenario AI Topic Finder suite (including live Qwen 3.5:4B and live `yt-dlp` + Gemini analysis of a `15,340s` lecture), the 10-scenario Transcript Intelligence suite, live `yt-dlp`, and the Ollama Dual-Provider suite all pass.
 
 GitHub push prepared: replaced `focusguard/server/.env.example` placeholder cleanly, reset unpushed blocked commit `30147cf`, and pushed clean feature work to `origin/main` after user Chrome verification.
 
@@ -45,12 +45,12 @@ GitHub push prepared: replaced `focusguard/server/.env.example` placeholder clea
 ---
 
 START HERE — NEXT AI ASSISTANT
-Project: FocusGuard – AI Cognitive Guardrail for Neurodivergent & ADHD Learners
+Project: FocusFlow – AI Cognitive Guardrail for Neurodivergent & ADHD Learners
 Current Status: AI Topic Finder & Smart Video Navigation, `yt-dlp` (`2026.11.23`) backend subtitle extractor, Dual-Provider Local AI (Ollama `qwen3.5:4b`) + Gemini Cloud AI, and Transcript Intelligence are implemented, verified across all 4 automated/live suites plus user Chrome testing, and pushed cleanly to `origin/main`.
 Last Completed Task: Cleaned `focusguard/server/.env.example` placeholder, created clean secret-free commit after AI Topic Finder verification, and pushed `main` to `origin/main`.
 Current Unfinished Task: None (ready for optional enhancements if requested).
 Relevant Files: AGENTS.md, PROJECT_CONTEXT.md, PROGRESS.md, AI_HANDOVER.md, focusguard/FILES_REFERENCE.md, focusguard/README.md, focusguard/extension/manifest.json, focusguard/extension/background.js, focusguard/extension/content.js, focusguard/extension/popup.html, focusguard/extension/popup.css, focusguard/extension/popup.js, focusguard/server/server.js, focusguard/server/topicFinder.js, focusguard/server/providers/ollama.js, focusguard/server/transcript/ytdlp.js, focusguard/server/package.json, focusguard/server/.env.example
-Next Action: Ask the user what optional enhancement or next FocusGuard milestone they want to tackle next.
+Next Action: Ask the user what optional enhancement or next FocusFlow milestone they want to tackle next.
 Expected Result: Continued development following `AGENTS.md` (Ask Before Acting) cleanly on synced `main`.
 Verification: Ensure `yt-dlp --version`, Ollama (`qwen3.5:4b`), & `npm start` inside `focusguard/server` are running, verify `curl http://127.0.0.1:3001/health` shows `transcriptExtractor.available: true`, and test extension via `chrome://extensions`.
 Important Warnings: (1) NEVER read or leak `focusguard/server/.env` or line 6 of `.env.example`; NEVER commit `.env` or `node_modules/`. (2) NEVER call tools, edit files, or run Git commits/pushes without explicit user approval first. (3) Keep `focusguard/FILES_REFERENCE.md`, `PROJECT_CONTEXT.md`, `PROGRESS.md`, and `AI_HANDOVER.md` synchronized after approved tasks.

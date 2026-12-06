@@ -1,7 +1,7 @@
-# Project Context — FocusGuard
+# Project Context — FocusFlow
 
 ## 1. Project Overview
-- **Name**: **FocusGuard — AI Cognitive Guardrail for Neurodivergent & ADHD Learners**
+- **Name**: **FocusFlow — AI Cognitive Guardrail for Neurodivergent & ADHD Learners** *(directory/internal keys remain `focusguard` / `focusGuard*`)*
 - **Repository**: `global-hackathon-` (branch `main`, remote `https://github.com/sharath3221/global-hackathon-.git`)
 - **Primary Objective**: Build a lightweight Chrome Extension (Manifest V3) backed by a local Node.js + Express.js Gemini proxy server that transforms YouTube into a focused study environment without blocking access to educational lectures or tutorials.
 

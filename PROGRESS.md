@@ -1,4 +1,4 @@
-# Project Progress — FocusGuard
+# Project Progress — FocusFlow
 
 Last Updated: 2026-12-06
 

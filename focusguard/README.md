@@ -1,14 +1,14 @@
-# FocusGuard — AI Cognitive Guardrail for Neurodivergent & ADHD Learners
+# FocusFlow — AI Cognitive Guardrail for Neurodivergent & ADHD Learners
 
-**FocusGuard** is a lightweight Chrome Extension (Manifest V3) backed by a Node.js + Express.js Gemini API proxy. It transforms YouTube into a focused study workspace—allowing relevant lectures and tutorials to play normally while gently intercepting distractions with clear explanations and reversible choices.
+**FocusFlow** is a lightweight Chrome Extension (Manifest V3) backed by a Node.js + Express.js Gemini API proxy. It transforms YouTube into a focused study workspace—allowing relevant lectures and tutorials to play normally while gently intercepting distractions with clear explanations and reversible choices.
 
-> **Scope & Ethics Note**: FocusGuard is a self-directed study productivity tool. It does **not** diagnose or treat ADHD or any medical condition, does not collect personal browsing history, and never fabricates video transcripts or claims the AI watched a video.
+> **Scope & Ethics Note**: FocusFlow is a self-directed study productivity tool. It does **not** diagnose or treat ADHD or any medical condition, does not collect personal browsing history, and never fabricates video transcripts or claims the AI watched a video.
 
 ---
 
 ## 1. Architecture Explanation
 
-FocusGuard splits responsibilities cleanly across four isolated boundaries so API credentials never reach the browser frontend and service worker restarts never lose session state:
+FocusFlow splits responsibilities cleanly across four isolated boundaries so API credentials never reach the browser frontend and service worker restarts never lose session state:
 
 1. **Extension Popup (`extension/popup.html`, `popup.css`, `popup.js`)**:
    - Stateless dark-charcoal UI where learners enter a study topic, select `25m` / `45m` / `60m`, toggle Study Mode, Pause/Resume/End sessions, customize trusted educational channels, monitor local session statistics, and use **AI Topic Finder & Smart Video Navigation** (entering subtopics, inspecting `Detailed`/`Moderate`/`Brief`/`Not Found` coverage tables + Worth-Watching scores `0–100`, expanding Study Summaries, and jumping directly to timestamped sections).
@@ -54,7 +54,7 @@ flowchart TD
 | Layer | Technology | Why It Was Chosen |
 | :--- | :--- | :--- |
 | **Extension Standard** | Chrome Manifest V3 | Preserves YouTube's native UI, search, captions, and safety policies without fragile iframes or heavy desktop wrappers. |
-| **Frontend UI** | HTML5, CSS3, Vanilla JS, Shadow DOM | Zero framework overhead, strict MV3 CSP compliance, and Shadow DOM prevents YouTube CSS from breaking FocusGuard overlays. |
+| **Frontend UI** | HTML5, CSS3, Vanilla JS, Shadow DOM | Zero framework overhead, strict MV3 CSP compliance, and Shadow DOM prevents YouTube CSS from breaking FocusFlow overlays. |
 | **Persistence & Timers** | `chrome.storage` + `chrome.alarms` | MV3 service workers terminate when idle; persistent timestamps (`sessionEndsAt`, `pausedRemainingMs`) survive worker sleeps. |
 | **Navigation & Media** | `chrome.webNavigation`, `yt-navigate-finish`, `<video>` capture | Catches YouTube SPA swaps, Shorts swipes, autoplay, playlists, and Back/Forward without polling heavy DOM subtrees. |
 | **API Proxy** | Node.js + Express.js (`^5.3.0`) | Keeps `GEMINI_API_KEY` off the client and enforces request validation, timeouts, and rate limiting. |
@@ -82,7 +82,7 @@ cp .env.example .env
   ollama serve                # skip if Ollama desktop app is already running
   ollama pull qwen3.5:4b      # verifies / installs qwen3.5:4b (4.0 GB)
   ```
-  You can select **Local AI — Ollama (`qwen3.5:4b`)** directly inside the FocusGuard popup's **AI Provider** panel without adding any Gemini API key.
+  You can select **Local AI — Ollama (`qwen3.5:4b`)** directly inside the FocusFlow popup's **AI Provider** panel without adding any Gemini API key.
 
 - **Option B — Using Gemini Cloud AI**:
   Open `focusguard/server/.env` and set your key (generated from Google AI Studio):
@@ -110,15 +110,15 @@ curl http://127.0.0.1:3001/health
 curl http://127.0.0.1:3001/api/providers/status
 ```
 
-> **Security & Privacy**: Never copy `GEMINI_API_KEY` into `extension/` files or Markdown files, and never commit `.env`. When **Local AI — Ollama** is active, FocusGuard never silently falls back to Gemini and never sends video titles or transcripts outside `localhost`.
+> **Security & Privacy**: Never copy `GEMINI_API_KEY` into `extension/` files or Markdown files, and never commit `.env`. When **Local AI — Ollama** is active, FocusFlow never silently falls back to Gemini and never sends video titles or transcripts outside `localhost`.
 
 ### Step 2: Load the Chrome Extension
 
 1. Open Google Chrome and visit `chrome://extensions`.
 2. Toggle **Developer mode** ON (top-right).
 3. Click **Load unpacked** and select `focusguard/extension`.
-4. Pin **FocusGuard** from Chrome's Extensions toolbar menu.
-5. Whenever you edit extension code, click **Reload** (↻) on the FocusGuard card and refresh open YouTube tabs.
+4. Pin **FocusFlow** from Chrome's Extensions toolbar menu.
+5. Whenever you edit extension code, click **Reload** (↻) on the FocusFlow card and refresh open YouTube tabs.
 
 ---
 
@@ -139,7 +139,7 @@ curl http://127.0.0.1:3001/api/providers/status
 
 ## 6. Two-Minute Live Demonstration Script
 
-- **0:00 – 0:20 (Problem & Setup)**: *"Students with ADHD often lose an hour to YouTube rabbit holes when opening one lecture. FocusGuard keeps YouTube usable while acting as a cognitive guardrail."* Open the FocusGuard popup, type **`Data Structures`**, select **`25m`**, and click **Start Focus Session**. Point out the live countdown, `ON` badge, and local statistics panel.
+- **0:00 – 0:20 (Problem & Setup)**: *"Students with ADHD often lose an hour to YouTube rabbit holes when opening one lecture. FocusFlow keeps YouTube usable while acting as a cognitive guardrail."* Open the FocusFlow popup, type **`Data Structures`**, select **`25m`**, and click **Start Focus Session**. Point out the live countdown, `ON` badge, and local statistics panel.
 - **0:20 – 0:45 (`ALLOW` — Relevant Lecture)**: On YouTube, open `"Data Structures: Binary Search Trees"` (e.g., Khan Academy or freeCodeCamp). Show the brief **"FocusGuard is checking whether this video matches your study goal."** overlay, followed immediately by playback resuming and the **"Relevant to your study topic."** confirmation toast.
 - **0:45 – 1:10 (`BLOCK` — Distraction Protection)**: Click a prank/gaming entertainment video or open an off-topic **YouTube Short**. Show playback pausing instantly with **"This video does not appear to match your current learning goal."** and click **Go Back** to return safely.
 - **1:10 – 1:35 (`REVIEW` + Gemini AI + Fallback)**: Open an ambiguous video (e.g., `"How I Organize My Desk"` or `"Red-Black Trees"`). Point out Gemini evaluating metadata via the local Express server—showing **"We're not sure whether this video matches your goal."** Click **Allow Once**, then show how clicking a sidebar video resets approval cleanly.
@@ -158,7 +158,7 @@ curl http://127.0.0.1:3001/api/providers/status
 4. **How do you handle race conditions when a student rapidly clicks videos in YouTube's SPA?**
    - Every navigation increments `navigationSeq`, generates a unique `requestId`, checks `ytd-watch-flexy[video-id]` synchronization, and discards stale async responses if the active video key changed.
 5. **How do you avoid blocking YouTube ads or creating false positives?**
-   - `isAdPlaying()` checks `.ad-showing`, `.ad-interrupting`, and ad overlays so FocusGuard never pauses or covers ads. Meanwhile, Layer 1 local distraction rules require multi-signal context without educational cues before blocking—otherwise delegating to Gemini.
+   - `isAdPlaying()` checks `.ad-showing`, `.ad-interrupting`, and ad overlays so FocusFlow never pauses or covers ads. Meanwhile, Layer 1 local distraction rules require multi-signal context without educational cues before blocking—otherwise delegating to Gemini.
 6. **What happens if Gemini or the backend goes down mid-demo?**
    - Timeouts (`8000ms` server / `9500ms` extension), invalid JSON, HTTP errors, and offline errors all fall back safely to `REVIEW`, so a video is never permanently stuck paused.
 

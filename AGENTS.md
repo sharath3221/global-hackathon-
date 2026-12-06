@@ -1,4 +1,4 @@
-# AGENTS.md — FocusGuard Project Instructions
+# AGENTS.md — FocusFlow Project Instructions
 
 These instructions apply to all AI coding assistants working in this repository (Antigravity, Cursor, Claude, ChatGPT, Gemini, etc.).
 

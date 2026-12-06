@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "FocusGuard",
+  "name": "FocusFlow",
   "version": "0.1.0",
   "description": "AI Cognitive Guardrail for Neurodivergent & ADHD Learners — keeps YouTube aligned with your active study session.",
   "permissions": [
@@ -23,7 +23,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "FocusGuard — Study Mode",
+    "default_title": "FocusFlow — Study Mode",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",
