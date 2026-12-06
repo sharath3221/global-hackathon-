@@ -531,6 +531,88 @@ async function runSuite() {
     record('TC63', 'AI Failures & Edge', '5000+ char title/description sanitized and classified safely', r63.ok ? 'PASS' : 'FAIL');
     record('TC64', 'AI Failures & Edge', 'Special chars, emojis & <script>/<img> XSS payloads rendered safely without crash', overlayText.length > 0 && directTab.doc.querySelectorAll('img').length === 0 ? 'PASS' : 'FAIL');
 
+    // Miniplayer blocking tests (browse route + minimized video)
+    const miniTab = sim.mountYouTubeTab({ tabId: 4, initialUrl: 'https://www.youtube.com/', title: 'YouTube', active: true });
+    await waitMs(70);
+    miniTab.openMiniplayer({
+      videoId: '6PNPx0koe2E',
+      title: 'Kamali Kamali | Video Song | Kicha Hucha',
+      channel: 'Mix - Manohari 8K Video Song',
+      playing: true,
+      triggerPlayEvent: true
+    });
+    await waitMs(100);
+    const miniBtns1 = miniTab.getOverlayButtons();
+    const miniBlockedPaused = miniTab.miniVideo.paused === true && miniTab.getGateHost() !== null && Boolean(miniBtns1['Close Miniplayer']);
+    if (miniBtns1['Close Miniplayer']) {
+      miniBtns1['Close Miniplayer'].click();
+    }
+    await waitMs(140);
+    const miniClosedCleanly = !miniTab.isMiniplayerActive() && miniTab.getGateHost() === null && miniTab.getUrl() === 'https://www.youtube.com/';
+    record('TC-MINI-01', 'Miniplayer Blocking', 'Distracting song playing in YouTube miniplayer on browse Home is paused, gated, and closed via Close Miniplayer', miniBlockedPaused && miniClosedCleanly ? 'PASS' : 'FAIL', `blockedPaused=${miniBlockedPaused}, closedCleanly=${miniClosedCleanly}`);
+
+    await sw.dispatch({
+      type: 'CLASSIFY_VIDEO',
+      payload: {
+        requestId: 'tc-mini-seed',
+        video: { videoId: 'tcMiniEdu01', title: 'Binary Search Tree Explained', channelName: 'Abdul Bari', pageType: 'watch', durationSeconds: 600 },
+        transcript: {
+          status: 'AVAILABLE',
+          hasRealTimestamps: true,
+          segments: [{ start_time: 0, end_time: 600, text: 'Binary search tree insertion, deletion, and traversal in Data Structures.' }]
+        }
+      }
+    });
+    await miniTab.navigateTo({ url: 'https://www.youtube.com/watch?v=tcMiniEdu01', title: 'Binary Search Tree Explained', channel: 'Abdul Bari' });
+    await waitMs(80);
+    const eduAllowedWatch = miniTab.fakeVideo.paused === false && miniTab.getGateHost() === null;
+    await miniTab.navigateTo({ url: 'https://www.youtube.com/', title: 'YouTube' });
+    miniTab.openMiniplayer({
+      videoId: 'tcMiniEdu01',
+      title: 'Binary Search Tree Explained',
+      channel: 'Abdul Bari',
+      playing: true,
+      triggerPlayEvent: true
+    });
+    await waitMs(80);
+    const eduAllowedMini = miniTab.miniVideo.paused === false && miniTab.getGateHost() === null;
+    record('TC-MINI-02', 'Miniplayer Blocking', 'Already-approved educational lecture keeps playing when minimized into miniplayer', eduAllowedWatch && eduAllowedMini ? 'PASS' : 'FAIL', `watch=${eduAllowedWatch}, mini=${eduAllowedMini}`);
+
+    miniTab.openMiniplayer({
+      videoId: 'tcMiniSong2',
+      title: 'Funny Gaming Moments Compilation',
+      channel: 'FunMix',
+      playing: true,
+      triggerPlayEvent: true
+    });
+    await waitMs(100);
+    const miniSwitchBlocked = miniTab.miniVideo.paused === true && Boolean(miniTab.getOverlayButtons()['Close Miniplayer']);
+    record('TC-MINI-03', 'Miniplayer Blocking', 'Switching miniplayer to distracting video on browse page immediately pauses and gates it', miniSwitchBlocked ? 'PASS' : 'FAIL');
+
+    // UI details disclosure toggle ('i' info button)
+    await directTab.navigateTo({ url: 'https://www.youtube.com/watch?v=tcInfoRev01', title: 'Ambiguous Clip 99', channel: 'Chan' });
+    await waitMs(80);
+    const infoBtn1 = directTab.getOverlayButtons()['i'];
+    const detailsBox1 = directTab.getGateHost()?.shadowRoot?.querySelector('#fg-gate-details');
+    const hiddenInitially = Boolean(detailsBox1 && detailsBox1.hidden === true && infoBtn1?.getAttribute('aria-expanded') === 'false');
+    if (infoBtn1) infoBtn1.click();
+    const expandedAfterClick = Boolean(detailsBox1 && detailsBox1.hidden === false && infoBtn1?.getAttribute('aria-expanded') === 'true');
+    if (infoBtn1) infoBtn1.click();
+    const collapsedAgain = Boolean(detailsBox1 && detailsBox1.hidden === true && infoBtn1?.getAttribute('aria-expanded') === 'false');
+    if (infoBtn1) infoBtn1.click();
+    await directTab.navigateTo({ url: 'https://www.youtube.com/watch?v=tcInfoBlk02', title: 'Funny Comedy Clips', channel: 'FunChan' });
+    await waitMs(80);
+    const detailsBox2 = directTab.getGateHost()?.shadowRoot?.querySelector('#fg-gate-details');
+    const infoBtn2 = directTab.getOverlayButtons()['i'];
+    const resetsOnNewVideo = Boolean(detailsBox2 && detailsBox2.hidden === true && infoBtn2?.getAttribute('aria-expanded') === 'false');
+    record(
+      'TC-UI-INFO-01',
+      'Gate Behavior',
+      'Details (reason, badges, transcript drawer) stay hidden behind info (i) button by default and toggle/reset cleanly',
+      hiddenInitially && expandedAfterClick && collapsedAgain && resetsOnNewVideo ? 'PASS' : 'FAIL',
+      `initHidden=${hiddenInitially}, expanded=${expandedAfterClick}, collapsed=${collapsedAgain}, reset=${resetsOnNewVideo}`
+    );
+
     const summary = {
       suite: 'qa_classification_nav_failures',
       total: records.length,

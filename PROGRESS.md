@@ -17,9 +17,9 @@ Last Updated: 2026-12-06
   - [x] Layer 2 `classifyViaBackend` proxy + `chrome.storage.session` TTL cache + safe `REVIEW` fallback.
   - [x] `chrome.alarms` auto-expiration and local `focusGuardStats` tracking.
 - [x] **YouTube SPA Monitoring & Playback Gate** (`focusguard/extension/content.js`):
-  - [x] Multi-signal detection (`yt-navigate-start/finish`, `yt-page-data-updated`, `popstate`, capture-phase `<video>` events, `<head>` `MutationObserver`, `500ms` URL watcher, `webNavigation`).
+  - [x] **Multi-signal detection & Miniplayer blocking**: Detects `yt-navigate-start/finish`, `yt-page-data-updated`, `popstate`, capture-phase `<video>` events, `<head>` `MutationObserver`, `ytd-miniplayer` `MutationObserver` (`active`, `hidden`, `video-id`), `500ms` URL + miniplayer signature watcher, and `webNavigation`. Pauses and gates unapproved videos playing in `ytd-miniplayer` while on browse routes (`/` home, `/results` search, etc.) with a compact `.is-miniplayer` overlay (`Close Miniplayer` button) while letting previously `ALLOW`-verified lectures keep playing when minimized.
   - [x] Active-video metadata extraction (`videoId`, `title`, `channelName`, `description`) with `ytd-watch-flexy[video-id]` staleness guard.
-  - [x] Shadow DOM gate overlays (`"FocusGuard is checking whether this video matches your study goal."`, `"This video does not appear to match your current learning goal."`, `"We're not sure whether this video matches your goal."`), `"Relevant to your study topic."` confirmation toast, `Allow Once` (`RECORD_MANUAL_ALLOW`), `Go Back`, `Retry Check`, and ad-safety (`.ad-showing`).
+  - [x] Shadow DOM gate overlays (`"FocusGuard is checking whether this video matches your study goal."`, `"This video does not appear to match your current learning goal."`, `"We're not sure whether this video matches your goal."`) keeping explanatory reason text, metadata/provider pills, and the Transcript Analysis drawer collapsed by default behind an accessible **`i` info toggle button** (`aria-expanded`, `aria-controls`), plus `"Relevant to your study topic."` confirmation toast, `Allow Once` (`RECORD_MANUAL_ALLOW`), `Go Back` / `Close Miniplayer`, `Retry Check`, and ad-safety (`.ad-showing`).
 - [x] **Express.js + Gemini Backend** (`focusguard/server/server.js`, `package.json`, `.env.example`):
   - [x] Installed `express` (`^5.3.0`).
   - [x] Implemented `/health`, `/api/classify`, validation, sliding-window rate limiter, `gemini-2.5-flash` structured JSON schema call (`x-goog-api-key`), timeout/parse/network/missing-key `REVIEW` fallbacks.
@@ -67,7 +67,10 @@ Last Updated: 2026-12-06
 - Full 10-scenario Feature 1 suite (`verify_transcript_intelligence.mjs` after final code edits): **PASS (10/10 scenarios printed)**
 - Full 12-scenario Ollama + Dual-Provider suite (`verify_ollama_integration.mjs`): **PASS**
 - Live `yt-dlp` suite (`verify_ytdlp_live.mjs`): **PASS**
-- Live Chrome + YouTube verification: **PASS (Confirmed by user)**
+- `node --check` on `content.js`, `qa_harness.mjs`, `qa_classification_nav_failures.mjs` + `.then(`/`innerHTML` audit on `content.js`: **PASS**
+- `node focusguard/tests/qa_functional_timer_storage.mjs`: **21/25 PASS** (unchanged 4 known baseline findings: `TC07`, `TC42`, `TC43`, `TC46`)
+- `node focusguard/tests/qa_classification_nav_failures.mjs`: **46/47 PASS** (only known `TC13` custom-channel `BUG-001` baseline failing; Miniplayer cases `TC-MINI-01..03` and info disclosure check **`TC-UI-INFO-01` all PASS**)
+- Live Chrome Miniplayer + compact `i` info button check: Ready on `origin/main` (pushed per user approval; automated harnesses verified cleanly)
 
 ## 6. Recently Modified Files
 - `focusguard/server/topicFinder.js` (new), `focusguard/server/transcript/ytdlp.js`, `focusguard/server/providers/ollama.js`, `focusguard/server/server.js`

@@ -56,6 +56,9 @@ export function createDomNode(tag = 'div', ownerDoc = null) {
       if (k === 'id' && this.id) return this.id;
       return attributes.has(k) ? attributes.get(k) : null;
     },
+    hasAttribute(k) {
+      return attributes.has(k);
+    },
     removeAttribute(k) { attributes.delete(k); },
     append(...items) {
       for (const item of items) {
@@ -333,6 +336,12 @@ export function createBrowserSimulation({ fetchImpl }) {
     let videoDesc = description;
     let videoDuration = durationSeconds;
     let adShowing = false;
+    let miniActive = false;
+    let miniHidden = true;
+    let miniVideoId = '';
+    let miniTitle = '';
+    let miniChannel = '';
+    let miniUrl = '';
     const historyStack = [initialUrl];
     let historyIdx = 0;
 
@@ -342,6 +351,7 @@ export function createBrowserSimulation({ fetchImpl }) {
     const tabStorageListeners = [];
     const intervals = new Set();
     const timeouts = new Set();
+    const registeredMutationObservers = [];
 
     const doc = createDomNode('document');
     const body = createDomNode('body', doc);
@@ -395,13 +405,104 @@ export function createBrowserSimulation({ fetchImpl }) {
     Object.setPrototypeOf(fakeVideo, MockHTMLVideoElement.prototype);
     fakePlayer.querySelector = (sel) => (sel && sel.includes('video') ? fakeVideo : null);
 
+    const miniPlayerNode = createDomNode('ytd-miniplayer', doc);
+    miniPlayerNode.setAttribute('hidden', '');
+    const miniPlayerBox = createDomNode('div', doc);
+    miniPlayerBox.className = 'html5-video-player';
+    miniPlayerBox.getBoundingClientRect = () => ({ left: 860, top: 475, width: 400, height: 225, right: 1260, bottom: 700 });
+    miniPlayerNode.getBoundingClientRect = () => ({ left: 860, top: 475, width: 400, height: 225, right: 1260, bottom: 700 });
+
+    const miniVideo = {
+      paused: true,
+      ended: false,
+      currentTime: 0,
+      playCount: 0,
+      pauseCount: 0,
+      duration: 240,
+      readyState: 4,
+      getAttribute(k) { return k === 'aria-label' ? miniTitle : null; },
+      play() {
+        this.playCount += 1;
+        this.paused = false;
+        return Promise.resolve();
+      },
+      pause() {
+        this.pauseCount += 1;
+        this.paused = true;
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      closest(sel) {
+        if (!sel) return null;
+        if (sel.includes('ytd-miniplayer')) return miniPlayerNode;
+        if (sel.includes('html5-video-player')) return miniPlayerBox;
+        return null;
+      },
+      getBoundingClientRect() {
+        return { left: 860, top: 475, width: 400, height: 225, right: 1260, bottom: 700 };
+      },
+      matches() { return true; }
+    };
+    Object.setPrototypeOf(miniVideo, MockHTMLVideoElement.prototype);
+
+    const notifyMiniplayerObservers = () => {
+      for (const obs of registeredMutationObservers) {
+        if (obs.target === miniPlayerNode && typeof obs.cb === 'function') {
+          obs.cb([]);
+        }
+      }
+    };
+
+    const miniCloseBtn = createDomNode('button', doc);
+    miniCloseBtn.className = 'ytp-miniplayer-close-button';
+    miniCloseBtn.addEventListener('click', () => {
+      miniActive = false;
+      miniHidden = true;
+      miniPlayerNode.removeAttribute('active');
+      miniPlayerNode.setAttribute('hidden', '');
+      miniVideo.pause();
+      notifyMiniplayerObservers();
+    });
+
+    const miniTitleEl = createDomNode('span', doc);
+    miniTitleEl.className = 'miniplayer-title';
+    const miniChannelEl = createDomNode('span', doc);
+    miniChannelEl.className = 'miniplayer-subtitle';
+    const miniLinkEl = createDomNode('a', doc);
+
+    miniPlayerNode.querySelector = (sel) => {
+      if (!sel) return null;
+      if (sel === 'video') return miniVideo;
+      if (sel.includes('html5-video-player')) return miniPlayerBox;
+      if (sel.includes('miniplayer-close-button') || sel.includes('Close')) return miniCloseBtn;
+      if (sel.includes('miniplayer-title') || sel.includes('.title') || sel.includes('ytp-title-link')) {
+        miniTitleEl.textContent = miniTitle;
+        return miniTitleEl;
+      }
+      if (sel.includes('miniplayer-subtitle') || sel.includes('owner-name') || sel.includes('channel')) {
+        miniChannelEl.textContent = miniChannel;
+        return miniChannelEl;
+      }
+      if (sel.includes('a[href')) {
+        const href = miniUrl || (miniVideoId ? `https://www.youtube.com/watch?v=${miniVideoId}` : '');
+        if (!href) return null;
+        miniLinkEl.setAttribute('href', href);
+        return miniLinkEl;
+      }
+      return null;
+    };
+
     doc.createElement = (tag) => createDomNode(tag, doc);
     doc.getElementById = (id) => findNode(doc, `#${id}`, false);
     doc.querySelectorAll = (sel) => {
-      if (sel === 'video') return [fakeVideo];
+      if (sel === 'video') return miniActive && !miniHidden ? [fakeVideo, miniVideo] : [fakeVideo];
       return [];
     };
     doc.querySelector = (sel) => {
+      if (sel === 'ytd-miniplayer') return miniPlayerNode;
+      if (sel === 'ytd-miniplayer[active]') {
+        return miniPlayerNode.hasAttribute('active') ? miniPlayerNode : null;
+      }
       if (sel === 'video' || sel.includes('video.html5-main-video')) return fakeVideo;
       if (sel.includes('#movie_player')) return fakePlayer;
       if (sel === 'ytd-watch-flexy') {
@@ -528,9 +629,23 @@ export function createBrowserSimulation({ fetchImpl }) {
       HTMLVideoElement: MockHTMLVideoElement,
       getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
       ResizeObserver: class { observe() {} disconnect() {} },
-      MutationObserver: class { observe() {} disconnect() {} },
+      MutationObserver: class {
+        constructor(cb) { this.cb = cb; this.target = null; }
+        observe(target) {
+          this.target = target;
+          if (!registeredMutationObservers.includes(this)) {
+            registeredMutationObservers.push(this);
+          }
+        }
+        disconnect() {
+          const idx = registeredMutationObservers.indexOf(this);
+          if (idx !== -1) registeredMutationObservers.splice(idx, 1);
+          this.target = null;
+        }
+      },
       requestAnimationFrame: (cb) => trackedSetTimeout(cb, 0),
       cancelAnimationFrame: (id) => trackedClearTimeout(id),
+      queueMicrotask,
       DOMParser: class {},
       AbortController,
       URL,
@@ -616,6 +731,34 @@ export function createBrowserSimulation({ fetchImpl }) {
         }
       },
       setAdPlaying(v) { adShowing = v; },
+      miniVideo,
+      miniPlayerNode,
+      isMiniplayerActive() {
+        return Boolean(miniActive && !miniHidden && miniPlayerNode.hasAttribute('active'));
+      },
+      openMiniplayer({ videoId: mId = '', title: mTitle = '', channel: mChannel = '', url: mUrl = '', playing = true, triggerPlayEvent = true } = {}) {
+        miniActive = true;
+        miniHidden = false;
+        miniVideoId = mId;
+        miniTitle = mTitle;
+        miniChannel = mChannel;
+        miniUrl = mUrl || (mId ? `https://www.youtube.com/watch?v=${mId}` : '');
+        miniPlayerNode.removeAttribute('hidden');
+        miniPlayerNode.setAttribute('active', '');
+        if (mId) miniPlayerNode.setAttribute('video-id', mId);
+        else miniPlayerNode.removeAttribute('video-id');
+        miniVideo.paused = !playing;
+        miniVideo.ended = false;
+        notifyMiniplayerObservers();
+        if (triggerPlayEvent) {
+          for (const fn of docListeners['play'] || []) {
+            fn({ target: miniVideo });
+          }
+        }
+      },
+      closeMiniplayer() {
+        miniCloseBtn.click();
+      },
       getGateHost() { return findNode(doc, '#focusguard-gate-host', false); },
       getAllGateHosts() { return findNode(doc, '#focusguard-gate-host', true); },
       getStatusHost() { return findNode(doc, '#focusguard-status-host', false); },

@@ -59,6 +59,7 @@
     model: '',
     providerErrorCode: '',
     cached: false,
+    detailsExpanded: false,
     transcriptStatus: 'NONE', // 'NONE' | 'CHECKING' | 'ANALYZED' | 'TRANSCRIPT_UNAVAILABLE' | 'MANUAL' | 'ERROR'
     transcriptAnalysis: null,
     approvedVideoKey: null,
@@ -89,6 +90,10 @@
   let adClassObserver = null;
   let observedAdPlayerEl = null;
   let headTitleObserver = null;
+  let miniplayerObserver = null;
+  let observedMiniplayerEl = null;
+  let lastMiniplayerSignature = '';
+  let pendingMediaEventVideoEl = null;
   let overlayPositionRafId = null;
 
   /* ------------------------------------------------------------------------ */
@@ -150,9 +155,239 @@
    * Timestamp changes (?t=...) on the same video keep the same key.
    * @param {{ pageType: string, videoId: string | null, url: string }} route
    */
+  function parseVideoIdFromHref(rawHref) {
+    if (!rawHref) return null;
+    try {
+      const parsed = new URL(rawHref, window.location.origin || 'https://www.youtube.com');
+      if (parsed.pathname === '/watch') {
+        return parsed.searchParams.get('v') || null;
+      }
+      if (parsed.pathname.startsWith('/shorts/') || parsed.pathname.startsWith('/live/')) {
+        const parts = parsed.pathname.split('/').filter(Boolean);
+        return parts[1] || null;
+      }
+    } catch (_err) {
+      return null;
+    }
+    return null;
+  }
+
+  function firstTextFromSelectors(rootEl, selectors) {
+    if (!rootEl) return '';
+    for (const selector of selectors) {
+      const node = rootEl.querySelector(selector);
+      const raw = (node?.textContent || node?.getAttribute?.('title') || '').trim();
+      if (raw) return raw;
+    }
+    return '';
+  }
+
+  /**
+   * Returns YouTube's active floating miniplayer host element when visible/active, or null.
+   */
+  function getActiveMiniplayerElement() {
+    const miniEl = document.querySelector('ytd-miniplayer');
+    if (!miniEl || miniEl.hasAttribute('hidden')) return null;
+    if (miniEl.style && miniEl.style.display === 'none') return null;
+
+    if (miniEl.hasAttribute('active')) {
+      return miniEl;
+    }
+
+    const videoEl = miniEl.querySelector('video');
+    if (videoEl && !videoEl.paused && !videoEl.ended && Number(videoEl.readyState || 0) > 0) {
+      return miniEl;
+    }
+
+    return null;
+  }
+
+  /**
+   * Extracts video ID, URL, title, and channel/mix subtitle from YouTube's miniplayer.
+   * @param {Element|null} [explicitMiniEl]
+   */
+  function extractMiniplayerContext(explicitMiniEl = null) {
+    const miniEl = explicitMiniEl || getActiveMiniplayerElement();
+    if (!miniEl) return null;
+
+    const videoEl = miniEl.querySelector('video');
+    const hasPlayingVideo = Boolean(
+      videoEl && !videoEl.paused && !videoEl.ended && Number(videoEl.readyState || 0) > 0
+    );
+
+    let videoId = miniEl.getAttribute('video-id') || null;
+    if (!videoId) {
+      const idHolder = miniEl.querySelector('[video-id], [data-video-id]');
+      videoId = idHolder?.getAttribute('video-id') || idHolder?.getAttribute('data-video-id') || null;
+    }
+
+    let watchUrl = '';
+    const linkEl = miniEl.querySelector(
+      'a[href*="/watch?"], a.ytp-title-link[href], a[href*="/shorts/"], a[href*="/live/"]'
+    );
+    const rawHref = linkEl?.getAttribute?.('href') || '';
+    if (rawHref) {
+      try {
+        watchUrl = new URL(rawHref, window.location.origin || 'https://www.youtube.com').href;
+      } catch (_err) {
+        watchUrl = '';
+      }
+      if (!videoId) {
+        videoId = parseVideoIdFromHref(rawHref);
+      }
+    }
+
+    if (!watchUrl && videoId) {
+      watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    }
+
+    let title = firstTextFromSelectors(miniEl, [
+      '.miniplayer-title',
+      '#info-bar .title',
+      'yt-formatted-string.miniplayer-title',
+      'yt-formatted-string.title',
+      '.ytp-title-link',
+      '#video-title',
+      'h1',
+      '[data-fg-miniplayer-title]'
+    ]);
+    if (!title) {
+      const ariaTitle = (videoEl?.getAttribute?.('aria-label') || '').trim();
+      if (ariaTitle && !/^miniplayer$/i.test(ariaTitle)) {
+        title = ariaTitle;
+      }
+    }
+
+    const channelName = firstTextFromSelectors(miniEl, [
+      '.miniplayer-subtitle',
+      '#info-bar #owner-name',
+      'ytd-channel-name #text',
+      '.byline',
+      'yt-formatted-string.subtitle',
+      '[data-fg-miniplayer-channel]'
+    ]);
+
+    return {
+      element: miniEl,
+      videoId: videoId || null,
+      url: watchUrl || window.location.href,
+      title,
+      channelName,
+      hasPlayingVideo
+    };
+  }
+
+  /**
+   * Resolves the effective YouTube playback route, treating an active miniplayer on a browse
+   * page (Home, Search, Subscriptions) as a guarded 'watch' route so Study Mode rules apply.
+   * @param {Element|null} [eventVideoEl]
+   */
+  function getEffectiveYouTubeRoute(eventVideoEl = null) {
+    const baseRoute = parseYouTubeRoute(window.location.href);
+    if (baseRoute.pageType !== 'browse') {
+      return {
+        ...baseRoute,
+        isMiniplayer: false,
+        miniplayerTitle: '',
+        miniplayerChannel: ''
+      };
+    }
+
+    const eventMiniEl =
+      eventVideoEl && typeof eventVideoEl.closest === 'function'
+        ? eventVideoEl.closest('ytd-miniplayer')
+        : null;
+    const activeMiniEl = getActiveMiniplayerElement() || eventMiniEl;
+    if (!activeMiniEl || activeMiniEl.hasAttribute('hidden')) {
+      return {
+        ...baseRoute,
+        isMiniplayer: false,
+        miniplayerTitle: '',
+        miniplayerChannel: ''
+      };
+    }
+
+    const ctx = extractMiniplayerContext(activeMiniEl);
+    if (!ctx || (!ctx.videoId && !ctx.title && !ctx.hasPlayingVideo && !eventMiniEl)) {
+      return {
+        ...baseRoute,
+        isMiniplayer: false,
+        miniplayerTitle: '',
+        miniplayerChannel: ''
+      };
+    }
+
+    return {
+      pageType: 'watch',
+      videoId: ctx.videoId || null,
+      url: ctx.url || baseRoute.url,
+      isMiniplayer: true,
+      miniplayerTitle: ctx.title || '',
+      miniplayerChannel: ctx.channelName || ''
+    };
+  }
+
+  function getMiniplayerSignature() {
+    const miniEl = getActiveMiniplayerElement();
+    if (!miniEl) return '';
+    const ctx = extractMiniplayerContext(miniEl);
+    return `1:${ctx?.videoId || ''}:${ctx?.title || ''}:${ctx?.hasPlayingVideo ? 'play' : 'pause'}`;
+  }
+
+  function closeMiniplayerSafely() {
+    const miniEl = getActiveMiniplayerElement() || document.querySelector('ytd-miniplayer');
+    if (!miniEl) return false;
+
+    const videoEl = miniEl.querySelector('video');
+    if (videoEl) {
+      pauseVideoSafely(videoEl);
+    }
+
+    const closeBtn = miniEl.querySelector(
+      [
+        'button.ytp-miniplayer-close-button',
+        '[data-tooltip-target-id="ytp-miniplayer-close-button"]',
+        'yt-icon-button#close-button button',
+        '#close-button button',
+        'button[aria-label*="Close player" i]',
+        'button[aria-label*="Close miniplayer" i]',
+        'button[aria-label*="Close" i]'
+      ].join(', ')
+    );
+
+    let clicked = false;
+    if (closeBtn && typeof closeBtn.click === 'function') {
+      closeBtn.click();
+      clicked = true;
+    }
+
+    setTimeout(() => {
+      const stillOpen = document.querySelector('ytd-miniplayer[active]');
+      if (stillOpen && !stillOpen.hasAttribute('hidden')) {
+        const innerVideo = stillOpen.querySelector('video');
+        if (innerVideo) pauseVideoSafely(innerVideo);
+        if (!clicked) {
+          stillOpen.removeAttribute('active');
+          stillOpen.setAttribute('hidden', '');
+        }
+      }
+      lastMiniplayerSignature = getMiniplayerSignature();
+      void evaluateCurrentRoute({ trigger: 'close-miniplayer' });
+    }, 80);
+
+    return true;
+  }
+
+  /**
+   * Builds a stable key representing a single video destination.
+   * @param {object} route
+   */
   function getVideoKey(route) {
     if (route.pageType === 'browse') return null;
     if (route.videoId) return `${route.pageType}:${route.videoId}`;
+    if (route.isMiniplayer && route.miniplayerTitle) {
+      return `miniplayer:title:${route.miniplayerTitle}`;
+    }
     return `${route.pageType}:url:${route.url}`;
   }
 
@@ -183,7 +418,28 @@
    * Finds the primary visible player container for positioning and ad detection.
    * @param {string} pageType
    */
-  function getActivePlayerContainer(pageType) {
+  function shouldUseMiniplayer(pageType, isMiniplayer) {
+    if (typeof isMiniplayer === 'boolean') return isMiniplayer;
+    return (
+      pageType === 'watch' &&
+      parseYouTubeRoute(window.location.href).pageType === 'browse' &&
+      Boolean(getActiveMiniplayerElement())
+    );
+  }
+
+  function getActivePlayerContainer(pageType, isMiniplayer) {
+    if (shouldUseMiniplayer(pageType, isMiniplayer)) {
+      const miniEl = getActiveMiniplayerElement();
+      if (miniEl) {
+        return (
+          miniEl.querySelector('.html5-video-player') ||
+          miniEl.querySelector('#player-container') ||
+          miniEl.querySelector('.video-container') ||
+          miniEl
+        );
+      }
+    }
+
     if (pageType === 'shorts') {
       return (
         document.querySelector('ytd-reel-video-renderer[is-active] #player-container') ||
@@ -203,8 +459,16 @@
   /**
    * Finds the active primary HTML5 <video> element for the current route.
    * @param {string} pageType
+   * @param {boolean} [isMiniplayer]
    */
-  function getActiveMainVideo(pageType) {
+  function getActiveMainVideo(pageType, isMiniplayer) {
+    if (shouldUseMiniplayer(pageType, isMiniplayer)) {
+      const miniEl = getActiveMiniplayerElement();
+      if (miniEl) {
+        return miniEl.querySelector('video');
+      }
+    }
+
     if (pageType === 'shorts') {
       const shortsVideo =
         document.querySelector('ytd-reel-video-renderer[is-active] video') ||
@@ -263,10 +527,10 @@
 
     adClassObserver = new MutationObserver(() => {
       if (!isStudyModeActive()) return;
-      const route = parseYouTubeRoute(window.location.href);
+      const route = getEffectiveYouTubeRoute();
       if (route.pageType === 'browse') return;
 
-      const activeVideo = getActiveMainVideo(route.pageType);
+      const activeVideo = getActiveMainVideo(route.pageType, route.isMiniplayer);
       if (isAdPlaying(activeVideo)) {
         updateGateOverlayVisibilityForAd(true);
       } else {
@@ -325,6 +589,13 @@
   function isMetadataDomSynchronized(route) {
     if (route.pageType === 'browse') return true;
 
+    if (route.isMiniplayer) {
+      const miniCtx = extractMiniplayerContext();
+      if (!miniCtx) return Boolean(route.videoId || route.miniplayerTitle);
+      if (route.videoId && miniCtx.videoId && miniCtx.videoId !== route.videoId) return false;
+      return Boolean(miniCtx.title || route.miniplayerTitle || miniCtx.videoId);
+    }
+
     if (route.pageType === 'watch' && route.videoId) {
       const watchFlexy = document.querySelector('ytd-watch-flexy');
       const domVideoId = watchFlexy?.getAttribute('video-id');
@@ -342,6 +613,20 @@
    * @param {{ pageType: string, videoId: string | null, url: string }} route
    */
   function extractVideoMetadata(route) {
+    if (route.isMiniplayer) {
+      const miniCtx = extractMiniplayerContext();
+      return {
+        videoId: route.videoId || miniCtx?.videoId || null,
+        pageType: 'watch',
+        isMiniplayer: true,
+        url: route.url || miniCtx?.url || window.location.href,
+        title: (miniCtx?.title || route.miniplayerTitle || '').trim(),
+        channelName: (miniCtx?.channelName || route.miniplayerChannel || '').trim(),
+        description: '',
+        capturedAt: Date.now()
+      };
+    }
+
     if (route.pageType === 'browse') {
       return {
         ...route,
@@ -933,6 +1218,10 @@
       .fg-gate-backdrop.is-hidden {
         display: none;
       }
+      .fg-gate-backdrop.is-miniplayer {
+        z-index: 2147483500;
+        padding: 8px;
+      }
       .fg-gate-backdrop.is-floating {
         inset: auto 20px 20px auto;
         width: min(420px, calc(100vw - 40px));
@@ -941,6 +1230,26 @@
         background: transparent;
         backdrop-filter: none;
         z-index: 2147483500;
+      }
+      .fg-gate-backdrop.is-miniplayer .fg-gate-card {
+        padding: 10px 12px;
+        gap: 6px;
+        max-height: 100%;
+        border-radius: 10px;
+      }
+      .fg-gate-backdrop.is-miniplayer .fg-heading {
+        font-size: 13px;
+        line-height: 1.25;
+      }
+      .fg-gate-backdrop.is-miniplayer .fg-video-title,
+      .fg-gate-backdrop.is-miniplayer .fg-reason {
+        font-size: 11px;
+        line-height: 1.35;
+      }
+      .fg-gate-backdrop.is-miniplayer .fg-btn {
+        min-height: 30px;
+        padding: 5px 10px;
+        font-size: 11px;
       }
       .fg-gate-card {
         width: min(490px, 100%);
@@ -1009,6 +1318,66 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .fg-top-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+      }
+      .fg-info-btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 28px;
+        min-height: 28px;
+        padding: 0 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        background: rgba(255, 255, 255, 0.06);
+        color: #cbd5e1;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 14px;
+        font-weight: 700;
+        font-style: italic;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+      }
+      .fg-info-btn:hover {
+        background: rgba(255, 255, 255, 0.14);
+        color: #f8fafc;
+        border-color: rgba(255, 255, 255, 0.42);
+      }
+      .fg-info-btn.is-active {
+        background: rgba(139, 124, 246, 0.24);
+        border-color: rgba(167, 139, 250, 0.65);
+        color: #ede9fe;
+      }
+      .fg-info-btn:focus-visible {
+        outline: 2px solid #a78bfa;
+        outline-offset: 2px;
+      }
+      .fg-gate-backdrop.is-miniplayer .fg-topic-chip {
+        max-width: 110px;
+        font-size: 11px;
+      }
+      .fg-gate-backdrop.is-miniplayer .fg-info-btn {
+        min-width: 24px;
+        min-height: 24px;
+        padding: 0 6px;
+        font-size: 12px;
+      }
+      .fg-details-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .fg-details-panel[hidden] {
+        display: none;
       }
       .fg-metrics-row {
         display: flex;
@@ -1282,7 +1651,6 @@
     card.className = 'fg-gate-card';
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-labelledby', 'fg-gate-heading');
-    card.setAttribute('aria-describedby', 'fg-gate-reason');
 
     const topRow = document.createElement('div');
     topRow.className = 'fg-top-row';
@@ -1301,9 +1669,22 @@
     const badgeText = document.createElement('span');
     badge.append(spinner, badgeDot, badgeText);
 
+    const topRight = document.createElement('div');
+    topRight.className = 'fg-top-right';
+
     const topicChip = document.createElement('span');
     topicChip.className = 'fg-topic-chip';
-    topRow.append(badge, topicChip);
+
+    const infoBtn = document.createElement('button');
+    infoBtn.type = 'button';
+    infoBtn.className = 'fg-info-btn';
+    infoBtn.textContent = 'i';
+    infoBtn.setAttribute('aria-label', 'Info: verification details');
+    infoBtn.setAttribute('aria-expanded', 'false');
+    infoBtn.setAttribute('aria-controls', 'fg-gate-details');
+
+    topRight.append(topicChip, infoBtn);
+    topRow.append(badge, topRight);
 
     const heading = document.createElement('h2');
     heading.id = 'fg-gate-heading';
@@ -1311,6 +1692,11 @@
 
     const videoTitleEl = document.createElement('p');
     videoTitleEl.className = 'fg-video-title';
+
+    const detailsPanel = document.createElement('div');
+    detailsPanel.id = 'fg-gate-details';
+    detailsPanel.className = 'fg-details-panel';
+    detailsPanel.hidden = true;
 
     const reasonEl = document.createElement('p');
     reasonEl.id = 'fg-gate-reason';
@@ -1331,6 +1717,8 @@
     const analysisBody = document.createElement('div');
     analysisBody.className = 'fg-analysis-body';
     analysisDetails.append(analysisSummary, analysisBody);
+
+    detailsPanel.append(reasonEl, metricsRow, analysisDetails);
 
     const actions = document.createElement('div');
     actions.className = 'fg-actions';
@@ -1356,6 +1744,11 @@
     allowOnceBtn.className = 'fg-btn fg-btn-primary';
     allowOnceBtn.textContent = 'Allow Once';
 
+    infoBtn.addEventListener('click', () => {
+      gateState.detailsExpanded = !gateState.detailsExpanded;
+      syncGateDetailsVisibility();
+      syncGateOverlayGeometry();
+    });
     retryBtn.addEventListener('click', () => {
       void handleRetryCheckClick();
     });
@@ -1370,7 +1763,7 @@
     });
 
     actions.append(retryBtn, switchToGeminiBtn, goBackBtn, allowOnceBtn);
-    card.append(topRow, heading, videoTitleEl, reasonEl, metricsRow, analysisDetails, actions);
+    card.append(topRow, heading, videoTitleEl, detailsPanel, actions);
     backdrop.append(card);
     shadow.append(style, backdrop);
 
@@ -1385,8 +1778,10 @@
       badgeDot,
       badgeText,
       topicChip,
+      infoBtn,
       heading,
       videoTitleEl,
+      detailsPanel,
       reasonEl,
       metricsRow,
       analysisDetails,
@@ -1397,8 +1792,22 @@
       allowOnceBtn
     };
 
+    syncGateDetailsVisibility();
     attachOverlayPositionListeners();
     return gateEls;
+  }
+
+  function syncGateDetailsVisibility() {
+    if (!gateEls) return;
+    const expanded = Boolean(gateState.detailsExpanded);
+    gateEls.detailsPanel.hidden = !expanded;
+    gateEls.infoBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    gateEls.infoBtn.classList.toggle('is-active', expanded);
+    if (expanded) {
+      gateEls.card.setAttribute('aria-describedby', 'fg-gate-reason');
+    } else {
+      gateEls.card.removeAttribute('aria-describedby');
+    }
   }
 
   function getAnalysisVisualTone(analysis, decision) {
@@ -1487,8 +1896,8 @@
   }
 
   async function jumpToVideoTimestamp(startTimeSeconds, topicLabel, approveReviewGate) {
-    const route = parseYouTubeRoute(window.location.href);
-    const video = getActiveMainVideo(route.pageType);
+    const route = getEffectiveYouTubeRoute();
+    const video = getActiveMainVideo(route.pageType, route.isMiniplayer);
     if (!video) {
       showAllowedFeedbackToast(
         'YouTube video player is not ready yet. Open a video and retry.',
@@ -1710,8 +2119,9 @@
   function syncGateOverlayGeometry() {
     if (!gateEls) return;
     const { backdrop } = gateEls;
-    const route = parseYouTubeRoute(window.location.href);
-    const playerEl = getActivePlayerContainer(route.pageType);
+    const route = getEffectiveYouTubeRoute();
+    backdrop.classList.toggle('is-miniplayer', Boolean(route.isMiniplayer));
+    const playerEl = getActivePlayerContainer(route.pageType, route.isMiniplayer);
     const masthead = document.querySelector('#masthead-container, ytd-masthead');
     const minTop = masthead ? Math.max(0, Math.round(masthead.getBoundingClientRect().bottom)) : 0;
 
@@ -1802,8 +2212,8 @@
       return;
     }
 
-    const route = parseYouTubeRoute(window.location.href);
-    const activeVideo = getActiveMainVideo(route.pageType);
+    const route = getEffectiveYouTubeRoute();
+    const activeVideo = getActiveMainVideo(route.pageType, route.isMiniplayer);
     const adPlaying = isAdPlaying(activeVideo);
 
     // Exit fullscreen cleanly if an autoplayed non-ad video is intercepted.
@@ -1818,11 +2228,13 @@
       }
 
       const els = ensureGateOverlayMounted();
+      const currentRoute = getEffectiveYouTubeRoute();
       els.card.dataset.decision = gateState.decision;
+      els.goBackBtn.textContent = currentRoute.isMiniplayer ? 'Close Miniplayer' : 'Go Back';
       const activeProvider = currentState.aiProvider === 'ollama' ? 'ollama' : 'gemini';
       const localLabel = `LOCAL AI (${currentState.ollamaConfig?.model || 'qwen3.5:4b'})`;
       els.topicChip.textContent = currentState.studyTopic
-        ? `${currentState.studyTopic} · ${activeProvider === 'ollama' ? localLabel : 'Gemini Cloud'}`
+        ? (activeProvider === 'ollama' ? `${currentState.studyTopic} · LOCAL AI` : currentState.studyTopic)
         : (activeProvider === 'ollama' ? localLabel : 'Study Mode');
 
       const displayTitle = gateState.lastMetadata?.title || '';
@@ -1943,6 +2355,7 @@
         els.allowOnceBtn.hidden = false;
       }
 
+      syncGateDetailsVisibility();
       updateGateOverlayVisibilityForAd(adPlaying);
       syncGateOverlayGeometry();
 
@@ -1982,19 +2395,26 @@
       payload: { videoId: gateState.activeVideoId }
     });
 
-    const route = parseYouTubeRoute(window.location.href);
-    resumeVideoIfGuarded(getActiveMainVideo(route.pageType));
+    const route = getEffectiveYouTubeRoute();
+    resumeVideoIfGuarded(getActiveMainVideo(route.pageType, route.isMiniplayer));
   }
 
   function handleGoBackClick() {
     const blockedUrl = window.location.href;
-    const route = parseYouTubeRoute(blockedUrl);
-    pauseVideoSafely(getActiveMainVideo(route.pageType));
+    const route = getEffectiveYouTubeRoute();
+    pauseVideoSafely(getActiveMainVideo(route.pageType, route.isMiniplayer));
 
     if (goBackFallbackTimerId) {
       clearTimeout(goBackFallbackTimerId);
       goBackFallbackTimerId = null;
     }
+
+    if (route.isMiniplayer) {
+      closeMiniplayerSafely();
+      return;
+    }
+
+    closeMiniplayerSafely();
 
     if (window.history.length > 1) {
       window.history.back();
@@ -2002,6 +2422,8 @@
       goBackFallbackTimerId = setTimeout(() => {
         if (window.location.href === blockedUrl) {
           window.location.assign('https://www.youtube.com/');
+        } else {
+          void evaluateCurrentRoute({ trigger: 'post-go-back' });
         }
       }, 400);
     } else {
@@ -2074,10 +2496,10 @@
 
   function enforceGateOnPlayback() {
     if (!isStudyModeActive()) return;
-    const route = parseYouTubeRoute(window.location.href);
+    const route = getEffectiveYouTubeRoute();
     if (route.pageType === 'browse') return;
 
-    const video = getActiveMainVideo(route.pageType);
+    const video = getActiveMainVideo(route.pageType, route.isMiniplayer);
     if (!video) return;
     ensureAdObserverAttached(video);
 
@@ -2428,8 +2850,8 @@
       return;
     }
 
-    const route = parseYouTubeRoute(window.location.href);
-    const video = getActiveMainVideo(route.pageType);
+    const route = getEffectiveYouTubeRoute();
+    const video = getActiveMainVideo(route.pageType, route.isMiniplayer);
     if (!video || isAdPlaying(video) || video.paused) return;
 
     const currentSec = video.currentTime;
@@ -2482,6 +2904,7 @@
     gateState.reason = '';
     gateState.source = '';
     gateState.cached = false;
+    gateState.detailsExpanded = false;
     gateState.transcriptStatus = 'NONE';
     gateState.transcriptAnalysis = null;
     gateState.approvedVideoKey = null;
@@ -2496,8 +2919,8 @@
     removeGateOverlay();
 
     if (options.resumeIfGuarded && prevDecision === 'checking') {
-      const route = parseYouTubeRoute(window.location.href);
-      resumeVideoIfGuarded(getActiveMainVideo(route.pageType));
+      const route = getEffectiveYouTubeRoute();
+      resumeVideoIfGuarded(getActiveMainVideo(route.pageType, route.isMiniplayer));
     } else {
       gateState.pausedByGuard = false;
     }
@@ -2542,10 +2965,12 @@
       goBackFallbackTimerId = null;
     }
 
-    const route = parseYouTubeRoute(window.location.href);
-    lastSeenUrl = route.url;
+    const route = getEffectiveYouTubeRoute(pendingMediaEventVideoEl);
+    lastSeenUrl = window.location.href;
+    lastMiniplayerSignature = getMiniplayerSignature();
+    ensureMiniplayerObserverAttached();
 
-    // Browse pages (Home, Search, Subscriptions, Playlists) are never gated.
+    // Browse pages (Home, Search, Subscriptions, Playlists) are never gated unless miniplayer is active.
     if (route.pageType === 'browse') {
       resetPlaybackGate({ resumeIfGuarded: false });
 
@@ -2609,6 +3034,7 @@
     gateState.reason = '';
     gateState.source = '';
     gateState.cached = false;
+    gateState.detailsExpanded = false;
     gateState.transcriptStatus = 'CHECKING';
     gateState.transcriptAnalysis = null;
     gateState.pendingRequestId = requestId;
@@ -2684,7 +3110,7 @@
       gateState.reason = response?.error || 'Could not verify this video right now.';
       gateState.transcriptStatus = response?.transcriptStatus || 'ERROR';
       gateState.transcriptAnalysis = response?.transcriptAnalysis || null;
-      pauseVideoSafely(getActiveMainVideo(route.pageType));
+      pauseVideoSafely(getActiveMainVideo(route.pageType, route.isMiniplayer));
       renderPlaybackGateOverlay();
       return;
     }
@@ -2703,7 +3129,7 @@
       'TRANSCRIPT_UNAVAILABLE';
     gateState.transcriptAnalysis = response.transcriptAnalysis || null;
 
-    const currentVideoEl = getActiveMainVideo(route.pageType);
+    const currentVideoEl = getActiveMainVideo(route.pageType, route.isMiniplayer);
     syncSectionEndMonitor(currentVideoEl);
 
     if (outcome === 'ALLOW') {
@@ -2946,7 +3372,7 @@
       els.topicSpan.textContent = topicText;
       els.timerSpan.textContent = formatRemainingTime(currentState.sessionEndsAt);
 
-      const route = parseYouTubeRoute(window.location.href);
+      const route = getEffectiveYouTubeRoute();
       const onVideoRoute = route.pageType !== 'browse';
       if (onVideoRoute && (gateState.transcriptAnalysis || gateState.transcriptStatus !== 'NONE')) {
         const score = gateState.transcriptAnalysis?.status === 'ANALYZED'
@@ -2985,12 +3411,56 @@
   /* Study Mode State Synchronization                                         */
   /* ------------------------------------------------------------------------ */
 
+  function ensureMiniplayerObserverAttached() {
+    const miniEl = document.querySelector('ytd-miniplayer');
+    if (!miniEl) {
+      if (miniplayerObserver) {
+        miniplayerObserver.disconnect();
+        miniplayerObserver = null;
+      }
+      observedMiniplayerEl = null;
+      return;
+    }
+
+    if (observedMiniplayerEl === miniEl && miniplayerObserver) return;
+    if (miniplayerObserver) {
+      miniplayerObserver.disconnect();
+    }
+
+    observedMiniplayerEl = miniEl;
+    miniplayerObserver = new MutationObserver(() => {
+      if (!isStudyModeActive()) return;
+      const miniSig = getMiniplayerSignature();
+      if (miniSig !== lastMiniplayerSignature) {
+        lastMiniplayerSignature = miniSig;
+        void evaluateCurrentRoute({ trigger: 'miniplayer-observer' });
+      }
+    });
+    miniplayerObserver.observe(miniEl, {
+      attributes: true,
+      attributeFilter: ['active', 'hidden', 'video-id', 'style'],
+      childList: true,
+      subtree: true
+    });
+  }
+
   function syncRouteWatcher() {
+    if (isStudyModeActive()) {
+      ensureMiniplayerObserverAttached();
+    } else if (miniplayerObserver) {
+      miniplayerObserver.disconnect();
+      miniplayerObserver = null;
+      observedMiniplayerEl = null;
+    }
+
     if (isStudyModeActive() && !routeWatchIntervalId) {
-      // Lightweight fallback check catches silent Shorts swipes or autoplay transitions.
+      // Lightweight fallback check catches silent Shorts swipes, autoplay transitions, and miniplayer opens.
       routeWatchIntervalId = setInterval(() => {
-        if (window.location.href !== lastSeenUrl) {
+        ensureMiniplayerObserverAttached();
+        const miniSig = getMiniplayerSignature();
+        if (window.location.href !== lastSeenUrl || miniSig !== lastMiniplayerSignature) {
           lastSeenUrl = window.location.href;
+          lastMiniplayerSignature = miniSig;
           void evaluateCurrentRoute({ trigger: 'url-watcher' });
         }
       }, 500);
@@ -3140,7 +3610,19 @@
       return;
     }
 
-    const route = parseYouTubeRoute(window.location.href);
+    pendingMediaEventVideoEl = target;
+    const clearPendingMediaEl = () => {
+      if (pendingMediaEventVideoEl === target) {
+        pendingMediaEventVideoEl = null;
+      }
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(clearPendingMediaEl);
+    } else {
+      setTimeout(clearPendingMediaEl, 0);
+    }
+
+    const route = getEffectiveYouTubeRoute(target);
     if (route.pageType === 'browse') return;
 
     const currentKey = getVideoKey(route);
@@ -3176,8 +3658,10 @@
   if (document.head) {
     headTitleObserver = new MutationObserver(() => {
       if (!isStudyModeActive()) return;
-      if (window.location.href !== lastSeenUrl) {
+      const miniSig = getMiniplayerSignature();
+      if (window.location.href !== lastSeenUrl || miniSig !== lastMiniplayerSignature) {
         lastSeenUrl = window.location.href;
+        lastMiniplayerSignature = miniSig;
         void evaluateCurrentRoute({ trigger: 'head-title-observer' });
       }
     });
